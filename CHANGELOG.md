@@ -6,6 +6,16 @@
 
 - **A lite Claude Code plugin, `mcp-events-bridge-lite`, for Claude's plugin directory:** the bridge as an MCP server, with the endpoint and secret in Claude Code's secure storage, and a `wait` skill that has Claude call `wait_for_event` with the cursor it returned. It has no hook or monitor, so Claude hears about events only while it's working on a request. The directory accepts command hooks and monitors only from Verified organizations, so it refused the full plugin, `mcp-events-bridge`, which stays in Hookdeck's marketplace for events between prompts. Both are in the marketplace: install one or the other (`/plugin install mcp-events-bridge-lite --marketplace hookdeck/mcp-events-bridge`).
 
+## 0.11.0 (2026-11-16)
+
+### Added
+
+- **Each webhook delivery can have its own `webhook-id`:** SEP-3415 now requires each delivery's `webhook-id` to be a new id, kept on every retry of that delivery, rather than the event's `eventId`. By default (`BRIDGE_WEBHOOK_ID_FORMAT=auto`), a client that says it supports MCP Events in its requests (it lists `io.modelcontextprotocol/events` in its request capabilities) gets `msg_` followed by 24 random characters. Every other client still gets the `eventId`. So do TanStack AI, the Vercel AI SDK and OpenClaw under their default client names, because they reject a `webhook-id` that isn't the `eventId`, even though TanStack AI says it supports MCP Events. To use one format for every subscription, set `BRIDGE_WEBHOOK_ID_FORMAT` (or `subscriptions.webhookIdFormat` in `bridge.config.ts`) to `event-id` or `per-message`. The bridge picks a subscription's format each time its client subscribes or refreshes, and `serve` logs which one and why, for example `<subscription id>: webhook-id is the eventId (client "<name>" doesn't declare io.modelcontextprotocol/events)`. With a per-message id, an event whose id contains a period is now delivered instead of skipped ([#113](https://github.com/hookdeck/mcp-events-bridge/issues/113)).
+
+### Changed
+
+- **Subscriptions dedupe on `eventId`, not `webhook-id`:** each subscription's connection (and a replay's) drops a repeated event by the envelope's `eventId`, since a per-message `webhook-id` differs each time a service resends an event. It's the same as before for subscriptions that get the `eventId`. Existing subscriptions change when they're next refreshed ([#113](https://github.com/hookdeck/mcp-events-bridge/issues/113)).
+
 ## 0.10.0 (2026-11-05)
 
 Breaking, for code that reads `list_sources`' `events` as a list of names: each entry is now an event type object; read `events[].name`.
