@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`source({ type })` for 854 Event Gateway source types, up from 163,** generated again from Event Gateway's OpenAPI spec. New ones include PagerDuty and Rootly, which take `secret`, as incident.io does: `source({ type: 'pagerduty', secret: env('PAGERDUTY_WEBHOOK_SECRET'), events: ['incident.triggered'], eventType: { field: 'event.event_type' }, eventId: { field: 'event.id' } })`. Event Gateway checks PagerDuty's `x-pagerduty-signature` and Rootly's `X-Rootly-Signature`; both were tested with signed requests. `vapi` takes an optional `timestampHeaderKey`.
+
+### Fixed
+
+- **`source({ type: 'okta' })` takes `apiKey`, not `secret`:** Event Gateway's Okta source now requires `api_key`, and rejected the `webhook_secret_key` the bridge sent, so `setup` failed for an Okta source.
+
 ## 0.11.0 (2026-11-16)
 
 ### Added

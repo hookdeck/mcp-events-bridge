@@ -209,6 +209,28 @@ describe('typed sources: an Event Gateway source type verifies the service\'s si
     ).sources[0]!;
     expect(postmark.definition.sourceType).toBe('POSTMARK');
     expect(postmark.definition.sourceConfig!(postmark.options)).toEqual({ auth: { username: 'bridge', password: 'pw' } });
+    // Event Gateway's OKTA source requires api_key (it rejects webhook_secret_key with a 422, checked 21 Dec 2026).
+    const okta = resolveConfig(defineConfig({ deployment: 'dev', sources: [source({ type: 'okta', apiKey: env('OKTA_API_KEY'), events: ['user.created'] })] }), {
+      ...base,
+      OKTA_API_KEY: 'okta-key',
+    }).sources[0]!;
+    expect(okta.definition.sourceConfig!(okta.options)).toEqual({ auth: { api_key: 'okta-key' } });
+  });
+
+  it('offers the incident tools: PagerDuty and Rootly verify with a signing secret, as incident.io does', () => {
+    for (const [type, sourceType] of [
+      ['pagerduty', 'PAGERDUTY'],
+      ['rootly', 'ROOTLY'],
+      ['incident_io', 'INCIDENT_IO'],
+    ] as const) {
+      const s = resolveConfig(defineConfig({ deployment: 'dev', sources: [source({ type, secret: env('INCIDENTS_SECRET'), events: ['received'] })] }), {
+        ...base,
+        INCIDENTS_SECRET: 'whsec_incidents',
+      }).sources[0]!;
+      expect(s.id).toBe(type);
+      expect(s.definition.sourceType).toBe(sourceType);
+      expect(s.definition.sourceConfig!(s.options)).toEqual({ auth: { webhook_secret_key: 'whsec_incidents' } });
+    }
   });
 
   it('holds while a credential is missing, and rejects unknown types and missing or unknown credentials', () => {
@@ -222,6 +244,8 @@ describe('typed sources: an Event Gateway source type verifies the service\'s si
   it('is typed per source type', () => {
     // Compile-time checks, run by `npm run typecheck`.
     source({ type: 'slack', secret: 's', events: ['message'] });
+    source({ type: 'pagerduty', secret: 's', events: ['incident.triggered'] });
+    source({ type: 'rootly', secret: 's', events: ['incident.created'] });
     // @ts-expect-error postmark takes username and password, not secret
     void (() => source({ type: 'postmark', secret: 's', events: ['bounce'] }));
     // @ts-expect-error not an Event Gateway source type
