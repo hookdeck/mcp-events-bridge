@@ -19,7 +19,17 @@ const OUT = new URL('../src/core/sources/source-types.generated.ts', import.meta
  */
 const EXCLUDED = new Set(['PUBLISH_API', 'HOOKDECK_OUTPOST', 'MANAGED', 'MCP_EVENTS', 'WEBHOOK', 'HTTP', 'GOOGLE_PUBSUB']);
 
-type Schema = { $ref?: string; type?: string; properties?: Record<string, Schema>; required?: string[]; oneOf?: Schema[]; anyOf?: Schema[] };
+/**
+ * Types the bridge offered before Event Gateway's spec gave them a choice of verification methods (Walmart) or made
+ * their secret optional (Zero Hash). Event Gateway still accepts their old `{ webhook_secret_key }` config (checked 21
+ * Dec 2026), so they keep it rather than leave the file and break the configs that use them.
+ */
+const PINNED: Record<string, Array<{ option: string; field: string; required: boolean }>> = {
+  WALMART: [{ option: 'secret', field: 'webhook_secret_key', required: true }],
+  ZEROHASH: [{ option: 'secret', field: 'webhook_secret_key', required: true }],
+};
+
+type Schema ={ $ref?: string; type?: string; properties?: Record<string, Schema>; required?: string[]; oneOf?: Schema[]; anyOf?: Schema[] };
 
 const spec = (await (await fetch(SPEC_URL)).json()) as { components: { schemas: Record<string, Schema> } };
 const schemas = spec.components.schemas;
@@ -40,6 +50,10 @@ for (const name of Object.keys(schemas).sort()) {
   if (!name.startsWith('SourceTypeConfig') || name === 'SourceTypeConfig') continue;
   const sourceType = name.slice('SourceTypeConfig'.length);
   if (EXCLUDED.has(sourceType)) continue;
+  if (PINNED[sourceType]) {
+    entries.push({ type: sourceType.toLowerCase(), sourceType, fields: PINNED[sourceType] });
+    continue;
+  }
   const auth = deref(schemas[name]!.properties?.auth);
   // Types with a choice of verification methods (GitLab, Grafana, Azure Event Grid, ...) aren't offered yet.
   if (auth?.oneOf || auth?.anyOf) {
@@ -83,5 +97,25 @@ ${entries
   .join('\n')}
 };
 `;
+// A type that leaves the file, or whose credential options change, breaks the configs that use it: say which, so the
+// release can call it out (and the change can be held back if Event Gateway's spec is wrong).
+type Generated = Record<string, { auth: Record<string, { field: string; required: boolean }> }>;
+const previous: Generated = fs.existsSync(OUT) ? ((await import(OUT.href)) as { SOURCE_TYPES: Generated }).SOURCE_TYPES : {};
+const next = new Map(entries.map((e) => [e.type, e]));
+const shape = (auth: Generated[string]['auth']) =>
+  Object.entries(auth)
+    .map(([option, { required }]) => `${option}${required ? '' : '?'}`)
+    .join(', ');
+const removed = Object.keys(previous).filter((type) => !next.has(type));
+const changed = Object.entries(previous).flatMap(([type, { auth }]) => {
+  const entry = next.get(type);
+  if (!entry) return [];
+  const now = shape(Object.fromEntries(entry.fields.map((f) => [f.option, f])));
+  return now === shape(auth) ? [] : [`${type} (${shape(auth)} -> ${now})`];
+});
+
 fs.writeFileSync(OUT, out);
 console.log(`wrote ${OUT.pathname}: ${entries.length} source types (${skipped.length} skipped: ${skipped.join(', ')})`);
+console.log(`added: ${entries.filter((e) => !(e.type in previous)).length}`);
+if (removed.length) console.warn(`removed (breaking): ${removed.join(', ')}`);
+if (changed.length) console.warn(`credentials changed: ${changed.join('; ')}`);
